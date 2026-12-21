@@ -90,9 +90,14 @@ export function HistoryTab({
 }) {
   const { t } = useI18n();
   const [expandedName, setExpandedName] = useState<string | null>(null);
+  const [restoringName, setRestoringName] = useState<string | null>(null);
 
   return (
-    <TabsContent className="flex flex-col gap-2.5 pt-4" value="history">
+    <TabsContent
+      className="flex flex-col gap-2.5 pt-4"
+      keepMounted
+      value="history"
+    >
       {context.revisions.length === 0 && (
         <Empty className="min-h-40 rounded-[var(--tone-radius-lg)] bg-tone-subtle py-8">
           <EmptyHeader>
@@ -110,11 +115,15 @@ export function HistoryTab({
             canManage={canManage}
             currentContent={context.memo.content}
             expanded={expanded}
+            isRestoring={restorePending && restoringName === revision.name}
             key={revision.name}
             locale={locale}
             restorePending={restorePending}
             revision={revision}
-            onRestore={() => onRestore(revision.name)}
+            onRestore={() => {
+              setRestoringName(revision.name);
+              onRestore(revision.name);
+            }}
             onToggleExpand={() =>
               setExpandedName((prev) =>
                 prev === revision.name ? null : revision.name,
@@ -131,6 +140,7 @@ function RevisionItem({
   canManage,
   currentContent,
   expanded,
+  isRestoring = false,
   locale,
   restorePending,
   revision,
@@ -140,6 +150,7 @@ function RevisionItem({
   canManage: boolean;
   currentContent: string;
   expanded: boolean;
+  isRestoring?: boolean;
   locale: string;
   restorePending: boolean;
   revision: MemoContext["revisions"][number];
@@ -147,6 +158,8 @@ function RevisionItem({
   onToggleExpand: () => void;
 }) {
   const { t } = useI18n();
+  const isIdentical = revision.content === currentContent;
+  const diffPanelId = `revision-diff-${revision.name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   const diff = useMemo(() => {
     if (!expanded) return [];
     const counts = new Map<string, number>();
@@ -173,6 +186,7 @@ function RevisionItem({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
+            aria-controls={expanded ? diffPanelId : undefined}
             aria-expanded={expanded}
             size="sm"
             type="button"
@@ -186,7 +200,8 @@ function RevisionItem({
           </Button>
           {canManage && (
             <Button
-              disabled={restorePending}
+              disabled={restorePending || isIdentical}
+              loading={isRestoring}
               size="sm"
               type="button"
               variant="outline"
@@ -200,13 +215,19 @@ function RevisionItem({
       </div>
 
       {expanded && (
-        <div className="tone-scrollbar overflow-x-auto rounded-[var(--tone-radius-md)] bg-tone-surface p-2.5 text-xs leading-relaxed">
+        <div
+          className="tone-scrollbar overflow-x-auto rounded-[var(--tone-radius-md)] bg-tone-surface p-2.5 text-xs leading-relaxed"
+          id={diffPanelId}
+        >
           {diff.length === 0 ? (
             <p className="text-sm text-tone-ink-muted">
               {t("detail.revisionIdentical")}
             </p>
           ) : (
             <div className="flex flex-col gap-0.5 font-mono">
+              <div className="mb-1.5 font-sans text-xs text-tone-ink-muted">
+                {t("detail.diffLegend")}
+              </div>
               {diff.map((line) => (
                 <div
                   className={cn(

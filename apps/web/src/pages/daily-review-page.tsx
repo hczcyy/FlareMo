@@ -114,8 +114,19 @@ export function DailyReviewPage() {
   const [currentName, setCurrentName] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
   const [replyFor, setReplyFor] = useState<string | null>(null);
+  const [openReplies, setOpenReplies] = useState<Set<string>>(() => new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const startedRef = useRef(false);
+  const cardRegionRef = useRef<HTMLDivElement>(null);
+  const toggleReply = (memoName: string) => {
+    setOpenReplies((prev) => {
+      if (prev.has(memoName)) return prev;
+      const next = new Set(prev);
+      next.add(memoName);
+      return next;
+    });
+    setReplyFor((value) => (value === memoName ? null : memoName));
+  };
 
   // Resume at the first note not read yet; a fully read stack opens on the
   // closing card.
@@ -131,7 +142,6 @@ export function DailyReviewPage() {
   const cursor = foundIndex >= 0 ? foundIndex : 0;
   const item = items[cursor];
   const atLast = cursor >= items.length - 1;
-  const readCount = items.filter((entry) => entry.reviewed).length;
 
   const patchItems = (
     update: (items: TodayReviewItem[]) => TodayReviewItem[],
@@ -266,13 +276,24 @@ export function DailyReviewPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
+        event.isComposing ||
+        event.keyCode === 229 ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
         target?.closest(
-          "input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]",
+          "input, textarea, select, [contenteditable=true], [role=dialog], [role=alertdialog], [role=menu]",
         )
       ) {
+        return;
+      }
+      if (event.key === "Escape") {
+        const draft = cardRegionRef.current
+          ?.querySelector<HTMLTextAreaElement>(
+            `[data-reply-memo="${CSS.escape(replyFor ?? "")}"] textarea`,
+          )
+          ?.value.trim();
+        if (!draft) setReplyFor(null);
         return;
       }
       if (event.key === "ArrowRight" || event.key === "j") {
@@ -285,10 +306,9 @@ export function DailyReviewPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [replyFor]);
 
   const ready = reviewQuery.isSuccess;
-  const remaining = items.length - readCount;
   const busy = archive.isPending || mute.isPending;
 
   return (
@@ -315,21 +335,10 @@ export function DailyReviewPage() {
       )}
     >
       <div className="flex flex-col gap-4 py-2">
-        <div className="flex items-start gap-3 px-1">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h2 className="font-heading text-xl font-semibold tracking-tight text-tone-ink">
-              {formatFullDayHeader(today, locale)}
-            </h2>
-            <p className="text-sm text-tone-ink-muted">
-              {!ready
-                ? "\u00a0"
-                : items.length === 0
-                  ? t("review.todayIntroEmpty")
-                  : remaining === 0
-                    ? t("review.todayIntroDone", { count: items.length })
-                    : t("review.todayIntro", { count: remaining })}
-            </p>
-          </div>
+        <div className="flex items-center gap-3 px-1">
+          <h2 className="min-w-0 flex-1 font-heading text-xl font-semibold tracking-tight text-tone-ink">
+            {formatFullDayHeader(today, locale)}
+          </h2>
           <Tooltip>
             <TooltipTrigger
               render={
@@ -362,7 +371,7 @@ export function DailyReviewPage() {
         )}
 
         {ready && items.length === 0 && (
-          <Empty className="min-h-64 border border-tone-border bg-tone-card motion-safe:animate-rise">
+          <Empty className="min-h-64 bg-tone-card motion-safe:animate-rise">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <CalendarDaysIcon />
@@ -410,39 +419,49 @@ export function DailyReviewPage() {
             ) : (
               item && (
                 <>
-                  <ReviewCardStack
-                    layers={Math.min(2, Math.max(0, items.length - cursor - 1))}
-                  >
-                    <div
-                      className="motion-safe:animate-rise"
-                      key={item.memo.name}
-                    >
-                      <MemoSnapshotCard
-                        badge={reviewReasonLabel(item.reason, t)}
-                        locale={locale}
-                        memo={item.memo}
-                      >
-                        {replyFor === item.memo.name && (
-                          <MemoComments
-                            autoFocus
-                            canComment
-                            memoId={getMemoResourceId(item.memo)}
-                            variant="inline"
-                          />
-                        )}
-                      </MemoSnapshotCard>
-                    </div>
-                  </ReviewCardStack>
+                  <div ref={cardRegionRef}>
+                    {items
+                      .filter(
+                        (entry) =>
+                          entry.memo.name === item.memo.name ||
+                          openReplies.has(entry.memo.name),
+                      )
+                      .map((entry) => {
+                        const isActive = entry.memo.name === item.memo.name;
+                        const replyOpen =
+                          isActive && replyFor === entry.memo.name;
+                        return (
+                          <div
+                            data-reply-memo={entry.memo.name}
+                            hidden={!isActive}
+                            key={entry.memo.name}
+                          >
+                            <MemoSnapshotCard
+                              badge={reviewReasonLabel(entry.reason, t)}
+                              locale={locale}
+                              memo={entry.memo}
+                            >
+                              {openReplies.has(entry.memo.name) && (
+                                <div hidden={!replyOpen}>
+                                  <MemoComments
+                                    autoFocus={replyOpen}
+                                    canComment
+                                    memoId={getMemoResourceId(entry.memo)}
+                                    variant="inline"
+                                  />
+                                </div>
+                              )}
+                            </MemoSnapshotCard>
+                          </div>
+                        );
+                      })}
+                  </div>
                   <div className="flex items-center gap-1">
                     <CardAction
                       active={replyFor === item.memo.name}
                       icon={<MessageSquarePlusIcon />}
                       label={t("review.reply")}
-                      onClick={() =>
-                        setReplyFor((value) =>
-                          value === item.memo.name ? null : item.memo.name,
-                        )
-                      }
+                      onClick={() => toggleReply(item.memo.name)}
                     />
                     {item.memo.can_manage !== false && (
                       <CardAction
@@ -479,7 +498,7 @@ export function DailyReviewPage() {
                         <ArrowLeftIcon className="rtl:rotate-180" />
                       </Button>
                       <Button
-                        title={t("review.walkKeyHint")}
+                        title={atLast ? t("review.finish") : t("review.next")}
                         onClick={() => keyActionsRef.current.next()}
                       >
                         {atLast ? t("review.finish") : t("review.next")}
@@ -508,38 +527,6 @@ export function DailyReviewPage() {
   );
 }
 
-/** Subtle warm-paper backing sheets peeking beneath the active card in a deck. */
-function ReviewCardStack({
-  layers,
-  children,
-}: {
-  layers: number;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        "relative",
-        layers >= 2 ? "pb-2.5" : layers === 1 ? "pb-1.5" : undefined,
-      )}
-    >
-      {layers >= 2 && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-4 top-2.5 bottom-0 rounded-[var(--tone-radius-lg)] border border-tone-border-subtle bg-tone-subtle shadow-[var(--tone-shadow-xs)]"
-        />
-      )}
-      {layers >= 1 && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-2 top-1.5 bottom-1 rounded-[var(--tone-radius-lg)] border border-tone-border bg-tone-card/90 shadow-[var(--tone-shadow-xs)]"
-        />
-      )}
-      <div className="relative">{children}</div>
-    </div>
-  );
-}
-
 /** A quiet card action: icon only on a phone, icon and label from `sm` up. */
 function CardAction({
   active = false,
@@ -559,7 +546,7 @@ function CardAction({
       aria-label={label}
       aria-pressed={active || undefined}
       className={cn(
-        "text-tone-ink-muted hover:text-tone-ink",
+        "text-tone-ink-muted hover:text-tone-ink [@media(any-pointer:coarse)]:min-w-11",
         active && "bg-tone-selected text-tone-ink",
       )}
       disabled={disabled}
@@ -598,7 +585,7 @@ function DeckProgress({
               current: index + 1,
               total,
             })}
-            className="tone-focus group/seg flex h-4 flex-1 cursor-pointer items-center rounded-[var(--tone-radius-pill)]"
+            className="tone-focus group/seg relative flex h-4 flex-1 cursor-pointer items-center rounded-[var(--tone-radius-pill)] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-y-3.5 [@media(pointer:coarse)]:before:inset-x-0 [@media(pointer:coarse)]:before:content-['']"
             key={entry.memo.name}
             type="button"
             onClick={() => onJump(index)}
@@ -641,9 +628,13 @@ function DoneCard({
   onReadAgain: () => void;
 }) {
   const { t } = useI18n();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [timeZone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   );
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
   // Same cache entry as the sidebar heatmap.
   const statsQuery = useQuery({
     queryKey: queryKeys.memoStats.forWindow(
@@ -665,13 +656,17 @@ function DoneCard({
   return (
     <Card className="motion-safe:animate-rise">
       <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
-        <EmptyMedia className="mb-0" variant="icon">
+        <EmptyMedia className="mb-0 border-0 shadow-none" variant="icon">
           <CheckIcon />
         </EmptyMedia>
         <div className="flex flex-col gap-1">
-          <p className="font-heading text-lg font-semibold text-tone-ink">
+          <h2
+            className="tone-focus rounded-[var(--tone-radius-sm)] font-heading text-lg font-semibold text-tone-ink"
+            ref={headingRef}
+            tabIndex={-1}
+          >
             {t("review.doneTitle")}
-          </p>
+          </h2>
           <p className="tone-tabular text-sm text-tone-ink-muted">
             {t("review.doneDescription", { count })}
           </p>

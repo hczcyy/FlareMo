@@ -63,7 +63,7 @@ function CommentRow({
           <span className="truncate font-medium text-tone-ink">{name}</span>
           <span aria-hidden="true">·</span>
           <time
-            className="shrink-0"
+            className="tone-tabular shrink-0"
             dateTime={comment.create_time}
             title={formatMemoTime(comment.create_time, locale)}
           >
@@ -72,7 +72,7 @@ function CommentRow({
           {onDelete && (
             <Button
               aria-label={t("comments.delete")}
-              className="ms-auto opacity-0 group-hover/comment:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+              className="relative ms-auto opacity-0 group-hover/comment:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2.5"
               disabled={isDeleting}
               size="icon-xs"
               type="button"
@@ -177,7 +177,7 @@ function CommentComposer({
 
   return (
     <form onSubmit={submit}>
-      <div className="flex items-end gap-2 rounded-[var(--tone-radius-lg)] border border-[var(--tone-border-control)] bg-tone-input py-1 ps-3 pe-1 shadow-[var(--tone-input-trough)] transition-[border-color,box-shadow] focus-within:border-tone-ink focus-within:shadow-[var(--tone-shadow-focus)]">
+      <div className="flex items-end gap-2 rounded-[var(--tone-radius-lg)] border border-[var(--tone-border-control)] bg-tone-input py-1 ps-3 pe-1 shadow-[var(--tone-input-trough)] motion-safe:transition-[border-color,box-shadow] focus-within:border-tone-ink focus-within:shadow-[var(--tone-shadow-focus)]">
         <Textarea
           aria-autocomplete={mentions ? "list" : undefined}
           aria-label={t("comments.placeholder")}
@@ -197,7 +197,7 @@ function CommentComposer({
             setActiveIndex(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (showSuggestions) {
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
@@ -360,7 +360,13 @@ export function MemoComments({
     if (inline || scrolledRef.current || !commentsQuery.data) return;
     if (window.location.hash !== "#comments") return;
     scrolledRef.current = true;
-    sectionRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    sectionRef.current?.scrollIntoView({
+      block: "start",
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
   }, [commentsQuery.data, inline]);
 
   return (
@@ -400,16 +406,18 @@ export function MemoComments({
         >
           <span className="flex min-w-0 items-center gap-1.5">
             <CircleAlertIcon className="size-3.5 shrink-0 text-[var(--tone-danger-ink)]" />
-            <span className="truncate">{t("toast.requestFailed")}</span>
+            <span className="truncate">
+              {errorMessage(commentsQuery.error, t("toast.requestFailed"))}
+            </span>
           </span>
           <Button
             disabled={commentsQuery.isFetching}
+            loading={commentsQuery.isFetching}
             size="xs"
             type="button"
             variant="outline"
             onClick={() => void commentsQuery.refetch()}
           >
-            {commentsQuery.isFetching && <Spinner data-icon="inline-start" />}
             {t("common.retry")}
           </Button>
         </div>

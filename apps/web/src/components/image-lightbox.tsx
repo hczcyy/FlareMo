@@ -34,7 +34,7 @@ type ImageLightboxProps = {
 };
 
 const TOOL_CLASS =
-  "size-8 text-tone-primary-fg/80 hover:bg-tone-primary-fg/15 hover:text-tone-primary-fg disabled:text-tone-primary-fg/30 dark:text-tone-ink/80 dark:hover:bg-tone-ink/15 dark:hover:text-tone-ink dark:disabled:text-tone-ink/30";
+  "relative size-8 text-tone-primary-fg hover:bg-tone-primary-fg/15 hover:text-tone-primary-fg disabled:opacity-45 dark:text-tone-ink dark:hover:bg-tone-ink/15 dark:hover:text-tone-ink [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1.5";
 
 /**
  * Full-surface image preview. At the fit scale the image fills the viewport
@@ -58,6 +58,7 @@ export function ImageLightbox({
     null,
   );
   const [isDraggingPan, setIsDraggingPan] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const panStartRef = useRef<{
     x: number;
     y: number;
@@ -74,6 +75,7 @@ export function ImageLightbox({
   useEffect(() => {
     setScale(MIN_SCALE);
     setIntrinsic(null);
+    setImageFailed(false);
     setIsDraggingPan(false);
     panStartRef.current = null;
     const viewport = viewportRef.current;
@@ -129,9 +131,9 @@ export function ImageLightbox({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-[var(--tone-z-modal)] bg-tone-ink/88 duration-200 ease-signal supports-backdrop-filter:backdrop-blur-md data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards dark:bg-tone-bg/92" />
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-[var(--tone-z-modal)] bg-tone-ink/94 duration-200 ease-signal data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:duration-120 data-closed:ease-[var(--tone-ease-exit)] data-closed:fade-out-0 data-closed:fill-mode-forwards motion-reduce:animate-none dark:bg-tone-bg/96" />
         <DialogPrimitive.Popup
-          className="tone-focus fixed inset-0 z-[var(--tone-z-modal)] flex flex-col p-3 select-none duration-200 ease-signal sm:p-4 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97 data-closed:fill-mode-forwards"
+          className="tone-focus fixed inset-0 z-[var(--tone-z-modal)] flex flex-col p-3 select-none duration-200 ease-signal sm:p-4 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:animate-out data-closed:duration-120 data-closed:ease-[var(--tone-ease-exit)] data-closed:fade-out-0 data-closed:zoom-out-97 data-closed:fill-mode-forwards motion-reduce:animate-none"
           initialFocus={viewportRef}
           onKeyDown={(event) => {
             if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -160,7 +162,7 @@ export function ImageLightbox({
             {image.filename || image.alt || "Image"}
           </DialogPrimitive.Title>
           <div className="relative z-[var(--tone-z-sticky)] flex items-center justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-2 text-xs text-tone-primary-fg/75 dark:text-tone-ink/75">
+            <span className="flex min-w-0 items-center gap-2 text-xs text-tone-primary-fg dark:text-tone-ink">
               {count > 1 && (
                 <span
                   className="shrink-0 tone-tabular text-tone-primary-fg dark:text-tone-ink"
@@ -188,7 +190,7 @@ export function ImageLightbox({
                 >
                   <ZoomOutIcon className="size-4" />
                 </Button>
-                <span className="min-w-10 text-center text-xs tone-tabular text-tone-primary-fg/75 dark:text-tone-ink/75">
+                <span className="min-w-10 text-center text-xs tone-tabular text-tone-primary-fg dark:text-tone-ink">
                   {Math.round(scale * 100)}%
                 </span>
                 <Button
@@ -303,40 +305,55 @@ export function ImageLightbox({
               ref={viewportRef}
               tabIndex={-1}
             >
-              <img
-                alt={image.alt ?? image.filename ?? ""}
-                className={cn(
-                  "m-auto block max-w-none rounded-[var(--tone-radius-md)] shadow-[var(--tone-shadow-popover)] motion-safe:animate-fade",
-                  scale === MIN_SCALE ? "cursor-zoom-in" : "cursor-inherit",
-                )}
-                decoding="async"
-                draggable={false}
-                key={image.src}
-                src={image.src}
-                onDoubleClick={(event) => {
-                  event.stopPropagation();
-                  zoomTo(scale > MIN_SCALE ? MIN_SCALE : 2);
-                }}
-                onLoad={(event) => {
-                  const img = event.currentTarget;
-                  if (img.naturalWidth) {
-                    setIntrinsic({ w: img.naturalWidth, h: img.naturalHeight });
+              {imageFailed ? (
+                <p
+                  className="m-auto rounded-[var(--tone-radius-md)] bg-tone-surface px-4 py-3 text-sm text-tone-ink"
+                  role="alert"
+                >
+                  {t("markdown.imageUnavailable")}
+                </p>
+              ) : (
+                <img
+                  alt={image.alt ?? image.filename ?? ""}
+                  className={cn(
+                    "m-auto block max-w-none rounded-[var(--tone-radius-md)] shadow-[var(--tone-shadow-popover)] motion-safe:animate-fade",
+                    scale === MIN_SCALE ? "cursor-zoom-in" : "cursor-inherit",
+                  )}
+                  decoding="async"
+                  draggable={false}
+                  key={image.src}
+                  src={image.src}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    zoomTo(scale > MIN_SCALE ? MIN_SCALE : 2);
+                  }}
+                  onError={() => setImageFailed(true)}
+                  onLoad={(event) => {
+                    const img = event.currentTarget;
+                    if (img.naturalWidth) {
+                      setIntrinsic({
+                        w: img.naturalWidth,
+                        h: img.naturalHeight,
+                      });
+                    }
+                  }}
+                  style={
+                    // Fit = viewport width capped at the image's own width;
+                    // zoom multiplies that box. Height follows the ratio.
+                    intrinsic
+                      ? {
+                          width: `calc(${scale} * min(100%, ${intrinsic.w}px))`,
+                        }
+                      : { maxWidth: "100%" }
                   }
-                }}
-                style={
-                  // Fit = viewport width capped at the image's own width;
-                  // zoom multiplies that box. Height follows the ratio.
-                  intrinsic
-                    ? { width: `calc(${scale} * min(100%, ${intrinsic.w}px))` }
-                    : { maxWidth: "100%" }
-                }
-              />
+                />
+              )}
             </div>
             {count > 1 && (
               <>
                 <Button
                   aria-label={t("imageViewer.previous")}
-                  className="absolute start-1 top-1/2 size-10 -translate-y-1/2 rounded-[var(--tone-radius-pill)] bg-tone-ink/50 text-tone-primary-fg/90 hover:bg-tone-ink/70 hover:text-tone-primary-fg sm:start-2 dark:bg-tone-surface/75 dark:text-tone-ink/90 dark:hover:bg-tone-surface dark:hover:text-tone-ink"
+                  className="absolute start-1 top-1/2 size-10 -translate-y-1/2 rounded-[var(--tone-radius-pill)] bg-tone-ink/75 text-tone-primary-fg hover:bg-tone-ink/90 hover:text-tone-primary-fg sm:start-2 dark:bg-tone-surface/90 dark:text-tone-ink dark:hover:bg-tone-surface dark:hover:text-tone-ink"
                   size="icon"
                   title={t("imageViewer.previous")}
                   type="button"
@@ -347,7 +364,7 @@ export function ImageLightbox({
                 </Button>
                 <Button
                   aria-label={t("imageViewer.next")}
-                  className="absolute end-1 top-1/2 size-10 -translate-y-1/2 rounded-[var(--tone-radius-pill)] bg-tone-ink/50 text-tone-primary-fg/90 hover:bg-tone-ink/70 hover:text-tone-primary-fg sm:end-2 dark:bg-tone-surface/75 dark:text-tone-ink/90 dark:hover:bg-tone-surface dark:hover:text-tone-ink"
+                  className="absolute end-1 top-1/2 size-10 -translate-y-1/2 rounded-[var(--tone-radius-pill)] bg-tone-ink/75 text-tone-primary-fg hover:bg-tone-ink/90 hover:text-tone-primary-fg sm:end-2 dark:bg-tone-surface/90 dark:text-tone-ink dark:hover:bg-tone-surface dark:hover:text-tone-ink"
                   size="icon"
                   title={t("imageViewer.next")}
                   type="button"

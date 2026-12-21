@@ -167,21 +167,21 @@ export function NotificationList({ onNavigate }: { onNavigate?: () => void }) {
         const unread = notification.status === "unread";
         return (
           <button
-            className="tone-menu-item tone-focus flex items-start gap-2.5 rounded-[var(--tone-radius-md)] px-2.5 py-2 text-start motion-safe:transition-colors motion-safe:duration-150 hover:bg-tone-hover"
+            className={cn(
+              "tone-menu-item tone-focus flex items-start gap-2.5 rounded-[var(--tone-radius-md)] border-s-2 px-2.5 py-2 text-start motion-safe:transition-colors motion-safe:duration-150 hover:bg-tone-hover",
+              unread ? "border-tone-accent" : "border-transparent",
+            )}
             key={notification.name}
             type="button"
             onClick={() => activate(notification)}
           >
-            <span
+            <Icon
+              aria-hidden="true"
               className={cn(
-                "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[var(--tone-radius-sm)]",
-                unread
-                  ? "border border-tone-border bg-tone-surface text-tone-ink shadow-[var(--tone-shadow-xs)]"
-                  : "bg-tone-subtle text-tone-ink-muted",
+                "mt-0.5 size-4 shrink-0",
+                unread ? "text-tone-ink" : "text-tone-ink-muted",
               )}
-            >
-              <Icon className="size-3.5" />
-            </span>
+            />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span
                 className={cn(
@@ -209,12 +209,6 @@ export function NotificationList({ onNavigate }: { onNavigate?: () => void }) {
                 {notification.memo_snippet}
               </span>
             </span>
-            {unread && (
-              <span
-                aria-hidden="true"
-                className="mt-2 size-1.5 shrink-0 rounded-[var(--tone-radius-pill)] bg-tone-accent"
-              />
-            )}
           </button>
         );
       })}

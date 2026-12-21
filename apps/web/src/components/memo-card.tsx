@@ -59,6 +59,8 @@ type MemoCardProps = {
   /** The workspace has a team someone else is in: every live card can be
       commented on in place. */
   commentsEnabled?: boolean;
+  /** Whether the viewer belongs to a shared team (controls visibility picker). */
+  hasTeam?: boolean;
 };
 
 /**
@@ -90,6 +92,7 @@ export const MemoCard = memo(function MemoCard({
   onRequestVisibility,
   onEditingChange,
   commentsEnabled = false,
+  hasTeam,
 }: MemoCardProps) {
   // Expansion is per-card and resets on remount; it outlives an edit
   // round-trip, so it stays above the body/editor switch.
@@ -137,10 +140,7 @@ export const MemoCard = memo(function MemoCard({
       canManage,
       isTrashed,
       memo,
-      onRevokeShare,
-      onShare,
       onUpdate,
-      share,
       setIsEditing: setEditing,
       setIsSaving,
     });
@@ -175,7 +175,7 @@ export const MemoCard = memo(function MemoCard({
         isEditing &&
           "border-tone-border-strong shadow-[var(--tone-shadow-card)]",
       )}
-      style={{ animationDelay: `${Math.min(index, 7) * 35}ms` }}
+      style={{ animationDelay: `${Math.min(index, 4) * 20}ms` }}
     >
       <MemoCardHeader
         commentAction={
@@ -193,6 +193,7 @@ export const MemoCard = memo(function MemoCard({
         isTrashed={isTrashed}
         canManage={canManage}
         canGovern={canGovern}
+        hasTeam={hasTeam}
         prefetchDetail={prefetchDetail}
         onArchive={onArchive}
         onHardDelete={onHardDelete}

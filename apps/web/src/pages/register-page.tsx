@@ -72,6 +72,10 @@ export function RegisterPage() {
     registrationQuery.data.registration_open === false;
 
   const handleSubmit = async () => {
+    if (!name.trim() || !email.trim()) {
+      setFormError(t("auth.registerFailed"));
+      return;
+    }
     if (password.length < MIN_PASSWORD_LENGTH) {
       setFormError(t("auth.passwordLength"));
       return;
@@ -133,18 +137,24 @@ export function RegisterPage() {
               {t("auth.resendVerificationSent")}
             </p>
           ) : (
-            <Button
-              disabled={resendMutation.isPending || !registeredEmail}
-              onClick={() =>
-                registeredEmail &&
-                void resendMutation.mutateAsync(registeredEmail)
-              }
-              variant="outline"
-            >
-              {resendMutation.isPending
-                ? t("auth.resendVerificationSending")
-                : t("auth.resendVerification")}
-            </Button>
+            <>
+              <Button
+                disabled={!registeredEmail}
+                loading={resendMutation.isPending}
+                onClick={() =>
+                  registeredEmail &&
+                  void resendMutation.mutateAsync(registeredEmail)
+                }
+                variant="outline"
+              >
+                {t("auth.resendVerification")}
+              </Button>
+              {resendMutation.isError && (
+                <Alert variant="destructive">
+                  {errorMessage(resendMutation.error, t("toast.requestFailed"))}
+                </Alert>
+              )}
+            </>
           )}
           <Link
             className="tone-focus w-fit rounded-[var(--tone-radius-sm)] text-sm font-medium text-tone-accent-ink underline-offset-4 hover:underline"
@@ -180,23 +190,31 @@ export function RegisterPage() {
 
   return (
     <AuthPageFrame title={t("auth.registerTitle")}>
-      {bootstrapQuery.data?.initialized === false && (
-        <Alert className="mb-4" role="status" variant="warning">
-          {t("auth.registrationUnavailable")}
-        </Alert>
-      )}
-      {registrationClosed && (
-        <Alert className="mb-4" role="status" variant="warning">
-          {t("auth.registrationClosed")}
-        </Alert>
-      )}
       {(registrationQuery.isError || bootstrapQuery.isError) && (
         <Alert className="mb-4" variant="destructive">
-          {t("auth.registrationStatusUnavailable")}
+          <div className="flex flex-col gap-2">
+            <span>{t("auth.registrationStatusUnavailable")}</span>
+            <Button
+              className="w-fit"
+              disabled={
+                registrationQuery.isFetching || bootstrapQuery.isFetching
+              }
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (registrationQuery.isError) void registrationQuery.refetch();
+                if (bootstrapQuery.isError) void bootstrapQuery.refetch();
+              }}
+            >
+              {t("common.retry")}
+            </Button>
+          </div>
         </Alert>
       )}
       <form
         className="flex flex-col gap-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -235,40 +253,47 @@ export function RegisterPage() {
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label
-            className="tone-field flex flex-col gap-1.5 text-sm font-medium text-tone-ink-secondary"
-            htmlFor="register-password"
-          >
-            {t("auth.password")}
-            <PasswordInput
-              autoComplete="new-password"
-              disabled={isSubmitting}
-              id="register-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              name="password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-          <label
-            className="tone-field flex flex-col gap-1.5 text-sm font-medium text-tone-ink-secondary"
-            htmlFor="register-password-confirmation"
-          >
-            {t("auth.confirmPassword")}
-            <PasswordInput
-              autoComplete="new-password"
-              disabled={isSubmitting}
-              id="register-password-confirmation"
-              minLength={MIN_PASSWORD_LENGTH}
-              name="password-confirmation"
-              required
-              value={passwordConfirmation}
-              onChange={(event) => setPasswordConfirmation(event.target.value)}
-            />
-          </label>
-        </div>
+        <label
+          className="tone-field flex flex-col gap-1.5 text-sm font-medium text-tone-ink-secondary"
+          htmlFor="register-password"
+        >
+          {t("auth.password")}
+          <PasswordInput
+            aria-invalid={
+              password.length > 0 && password.length < MIN_PASSWORD_LENGTH
+                ? true
+                : undefined
+            }
+            autoComplete="new-password"
+            disabled={isSubmitting}
+            id="register-password"
+            name="password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+        <label
+          className="tone-field flex flex-col gap-1.5 text-sm font-medium text-tone-ink-secondary"
+          htmlFor="register-password-confirmation"
+        >
+          {t("auth.confirmPassword")}
+          <PasswordInput
+            aria-invalid={
+              passwordConfirmation.length > 0 &&
+              password !== passwordConfirmation
+                ? true
+                : undefined
+            }
+            autoComplete="new-password"
+            disabled={isSubmitting}
+            id="register-password-confirmation"
+            name="password-confirmation"
+            required
+            value={passwordConfirmation}
+            onChange={(event) => setPasswordConfirmation(event.target.value)}
+          />
+        </label>
         {registrationQuery.isPending ? (
           // Reserve the captcha's button height while the status is in
           // flight so the submit button doesn't pop down when it lands.
@@ -289,8 +314,8 @@ export function RegisterPage() {
           )
         )}
         {formError && <Alert variant="destructive">{formError}</Alert>}
-        <Button disabled={isSubmitting} type="submit" variant="brand">
-          {isSubmitting ? t("auth.registering") : t("auth.signUp")}
+        <Button loading={isSubmitting} type="submit" variant="brand">
+          {t("auth.signUp")}
         </Button>
         <p className="text-center text-sm">
           <Link

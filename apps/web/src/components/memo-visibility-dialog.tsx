@@ -8,13 +8,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { Memo, MemoVisibility, Share } from "@/api";
+import { listShares, type Memo, type MemoVisibility, type Share } from "@/api";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -29,6 +27,8 @@ type MemoVisibilityDialogProps = {
   onOpenChange: (open: boolean) => void;
   memo: Memo;
   share?: Share;
+  /** When explicitly false, hide the team option unless already protected. */
+  hasTeam?: boolean;
   onUpdateVisibility: (visibility: MemoVisibility) => Promise<void>;
   onShare: (id: string) => Promise<Share>;
   onRevokeShare?: (share: Share) => void;
@@ -39,6 +39,7 @@ export function MemoVisibilityDialog({
   onOpenChange,
   memo,
   share,
+  hasTeam,
   onUpdateVisibility,
   onShare,
   onRevokeShare,
@@ -68,11 +69,14 @@ export function MemoVisibilityDialog({
           const newShare = await onShare(memo.id);
           setEnsuredShare(newShare);
         }
-      } else {
-        if (activeShare) {
-          onRevokeShare?.(activeShare);
-          setEnsuredShare(undefined);
-        }
+      } else if (activeShare) {
+        onRevokeShare?.(activeShare);
+        setEnsuredShare(undefined);
+      } else if (memo.visibility === "public" && onRevokeShare) {
+        // The caller may not know a share created in an earlier session:
+        // look up live links and revoke them so demotion kills every URL.
+        const { shares } = await listShares(memo.name);
+        for (const liveShare of shares) onRevokeShare(liveShare);
       }
     } catch {
       // Handled by parent mutation toast
@@ -108,12 +112,16 @@ export function MemoVisibilityDialog({
       label: t("visibility.private"),
       description: t("visibility.privateDescription"),
     },
-    {
-      value: "protected",
-      icon: UsersIcon,
-      label: t("visibility.protected"),
-      description: t("visibility.protectedDescription"),
-    },
+    ...(hasTeam !== false || memo.visibility === "protected"
+      ? [
+          {
+            value: "protected" as const,
+            icon: UsersIcon,
+            label: t("visibility.protected"),
+            description: t("visibility.protectedDescription"),
+          },
+        ]
+      : []),
     {
       value: "public",
       icon: Globe2Icon,
@@ -127,52 +135,82 @@ export function MemoVisibilityDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("memo.visibilityAndShare")}</DialogTitle>
-          <DialogDescription>
-            {t("memo.visibilityDialogDescription")}
-          </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-2.5 py-1">
+        <div
+          aria-label={t("memo.visibilityAndShare")}
+          className="flex flex-col divide-y divide-tone-border-subtle py-1"
+          role="radiogroup"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "ArrowDown" &&
+              event.key !== "ArrowUp" &&
+              event.key !== "ArrowRight" &&
+              event.key !== "ArrowLeft"
+            ) {
+              return;
+            }
+            const radios = Array.from(
+              event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                '[role="radio"]:not(:disabled)',
+              ),
+            );
+            if (radios.length === 0) return;
+            const current = radios.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            if (current < 0) return;
+            event.preventDefault();
+            const isRtl = document.documentElement.dir === "rtl";
+            const forward =
+              event.key === "ArrowDown" ||
+              (event.key === "ArrowRight" && !isRtl) ||
+              (event.key === "ArrowLeft" && isRtl);
+            const next =
+              radios[
+                (current + (forward ? 1 : -1) + radios.length) % radios.length
+              ];
+            next?.focus();
+            next?.click();
+          }}
+        >
           {options.map((option) => {
             const Icon = option.icon;
             const isSelected = memo.visibility === option.value;
             return (
               <Button
+                aria-checked={isSelected}
+                className={cn(
+                  "h-auto min-h-11 w-full justify-start gap-3 rounded-[var(--tone-radius-md)] px-2.5 py-3 text-start whitespace-normal disabled:cursor-wait disabled:text-tone-ink-disabled disabled:opacity-100",
+                  isSelected
+                    ? "bg-tone-selected text-tone-ink hover:bg-tone-selected"
+                    : "text-tone-ink hover:bg-tone-hover",
+                )}
+                disabled={isUpdating}
                 key={option.value}
+                role="radio"
+                tabIndex={isSelected ? 0 : -1}
                 type="button"
                 variant="ghost"
-                aria-pressed={isSelected}
-                disabled={isUpdating}
                 onClick={() => void handleSelectVisibility(option.value)}
-                className={cn(
-                  "relative h-auto w-full justify-start gap-3 rounded-[var(--tone-radius-lg)] border p-3 text-start whitespace-normal",
-                  isSelected
-                    ? "border-tone-accent-border bg-tone-accent-soft text-tone-ink shadow-[var(--tone-shadow-xs)] hover:bg-tone-accent-soft"
-                    : "border-tone-border bg-tone-surface text-tone-ink hover:border-tone-border-strong hover:bg-tone-hover",
-                )}
               >
-                <div
+                <Icon
+                  aria-hidden="true"
                   className={cn(
-                    "flex size-9 shrink-0 items-center justify-center rounded-[var(--tone-radius-md)] transition-colors",
-                    isSelected
-                      ? "bg-tone-surface text-tone-accent-ink"
-                      : "bg-tone-subtle text-tone-ink-muted",
+                    "size-4 shrink-0",
+                    isSelected ? "text-tone-accent-ink" : "text-tone-ink-muted",
                   )}
-                >
-                  <Icon className="size-4" />
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col">
+                />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-sm font-medium text-tone-ink">
                     {option.label}
                   </span>
                   <span className="text-[13px] font-normal text-tone-ink-muted">
                     {option.description}
                   </span>
-                </div>
+                </span>
                 {isSelected && (
-                  <div className="flex shrink-0 items-center text-tone-accent-ink motion-safe:animate-scale-in">
-                    <CheckIcon className="size-4" />
-                  </div>
+                  <CheckIcon className="size-4 shrink-0 text-tone-accent-ink" />
                 )}
               </Button>
             );
@@ -198,14 +236,14 @@ export function MemoVisibilityDialog({
                 readOnly
                 value={shareUrl ?? ""}
                 placeholder={t("share.generatingLink")}
-                className="min-w-0 flex-1 font-mono text-xs select-all md:text-xs"
+                className="min-w-0 flex-1 font-mono text-base select-all md:text-xs"
               />
               <Button
                 type="button"
                 size="sm"
                 variant={copied ? "secondary" : "outline"}
                 onClick={() => void handleCopy()}
-                className="shrink-0 gap-1.5"
+                className="min-w-[6.5rem] shrink-0 gap-1.5"
                 disabled={isUpdating}
               >
                 {copied ? (
@@ -238,17 +276,6 @@ export function MemoVisibilityDialog({
             </div>
           </div>
         )}
-
-        <DialogFooter className="pt-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-          >
-            {t("common.close")}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

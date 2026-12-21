@@ -8,17 +8,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { archiveProject, deleteProject, type Project } from "@/api";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  archiveProject,
+  deleteProject,
+  type Project,
+  restoreProject,
+} from "@/api";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -46,21 +41,19 @@ export function ProjectMenu({
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const archiveMutation = useMutation({
-    mutationFn: () =>
-      archiveProject(
-        stripResourceName(project.id, "projects"),
-        project.status !== "archived",
-      ),
-    onSuccess: () => {
+    mutationFn: (archived: boolean) =>
+      archiveProject(stripResourceName(project.id, "projects"), archived),
+    onSuccess: (_data, archived) => {
       toast.success(
-        t(
-          project.status === "archived"
-            ? "toast.projectUnarchived"
-            : "toast.projectArchived",
-        ),
+        t(archived ? "toast.projectArchived" : "toast.projectUnarchived"),
+        {
+          action: {
+            label: t("common.undo"),
+            onClick: () => archiveMutation.mutate(!archived),
+          },
+        },
       );
       onMutated();
     },
@@ -68,10 +61,25 @@ export function ProjectMenu({
       toast.error(errorMessage(error, t("toast.projectArchiveFailed"))),
   });
 
+  const restoreMutation = useMutation({
+    mutationFn: () => restoreProject(stripResourceName(project.id, "projects")),
+    onSuccess: () => {
+      toast.success(t("toast.restored"));
+      onMutated();
+    },
+    onError: (error) =>
+      toast.error(errorMessage(error, t("toast.requestFailed"))),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: () => deleteProject(stripResourceName(project.id, "projects")),
     onSuccess: () => {
-      toast.success(t("toast.projectDeleted"));
+      toast.success(t("toast.movedToTrash"), {
+        action: {
+          label: t("common.undo"),
+          onClick: () => restoreMutation.mutate(),
+        },
+      });
       onDeleted(project.id);
       onMutated();
     },
@@ -86,6 +94,7 @@ export function ProjectMenu({
           render={
             <Button
               aria-label={t("common.more")}
+              className="[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2 [@media(pointer:coarse)]:after:content-['']"
               size="icon-sm"
               variant="ghost"
             >
@@ -98,7 +107,11 @@ export function ProjectMenu({
             <PencilIcon data-icon="inline-start" />
             {t("common.edit")}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => archiveMutation.mutate()}>
+          <DropdownMenuItem
+            onClick={() =>
+              archiveMutation.mutate(project.status !== "archived")
+            }
+          >
             {project.status === "archived" ? (
               <ArchiveRestoreIcon data-icon="inline-start" />
             ) : (
@@ -111,11 +124,12 @@ export function ProjectMenu({
             )}
           </DropdownMenuItem>
           <DropdownMenuItem
+            disabled={deleteMutation.isPending}
             variant="destructive"
-            onClick={() => setConfirmingDelete(true)}
+            onClick={() => deleteMutation.mutate()}
           >
             <Trash2Icon data-icon="inline-start" />
-            {t("common.delete")}
+            {t("memo.moveToTrash")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -127,27 +141,6 @@ export function ProjectMenu({
         onOpenChange={setEditing}
         onSaved={onMutated}
       />
-      <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("projects.deleteProjectTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("projects.deleteProjectDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deleteMutation.mutate()}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

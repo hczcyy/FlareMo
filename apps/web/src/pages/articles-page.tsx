@@ -44,7 +44,6 @@ import {
 } from "@/components/ui/empty";
 import { FilterPill } from "@/components/ui/filter-pill";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
 import { WorkspacePageHeader } from "@/components/workspace/workspace-page-header";
 import { useI18n } from "@/i18n";
@@ -117,8 +116,13 @@ export function ArticlesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteArticle(id),
-    onSuccess: () => {
-      toast.success(t("article.deleted"));
+    onSuccess: (_data, id) => {
+      toast.success(t("article.deleted"), {
+        action: {
+          label: t("common.undo"),
+          onClick: () => restoreMutation.mutate(id),
+        },
+      });
       void queryClient.invalidateQueries({ queryKey: queryKeys.articles.all });
     },
     onError: () => toast.error(t("article.deleteFailed")),
@@ -165,16 +169,14 @@ export function ArticlesPage() {
         <WorkspacePageHeader
           actions={
             <Button
+              className="[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']"
               disabled={createMutation.isPending}
+              loading={createMutation.isPending}
               onClick={() => createMutation.mutate()}
               size="sm"
               type="button"
             >
-              {createMutation.isPending ? (
-                <Spinner className="size-4" />
-              ) : (
-                <PlusIcon className="size-4" />
-              )}
+              <PlusIcon className="size-4" />
               {t("article.newAction")}
             </Button>
           }
@@ -191,19 +193,26 @@ export function ArticlesPage() {
     >
       <div className="flex flex-col gap-5 py-2">
         {articlesQuery.isLoading && (
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-20 w-full" />
+          <div className="flex flex-col gap-5">
+            <div className="flex gap-2">
+              <Skeleton className="h-7 w-14 rounded-[var(--tone-radius-pill)]" />
+              <Skeleton className="h-7 w-16 rounded-[var(--tone-radius-pill)]" />
+              <Skeleton className="h-7 w-18 rounded-[var(--tone-radius-pill)]" />
+            </div>
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </div>
           </div>
         )}
-        {articlesQuery.isError && (
+        {articlesQuery.isError && !articlesQuery.data && (
           <QueryErrorState
             isRetrying={articlesQuery.isFetching}
             onRetry={() => void articlesQuery.refetch()}
           />
         )}
         {articlesQuery.data && articles.length === 0 && (
-          <Empty className="min-h-72 border border-tone-border bg-tone-card motion-safe:animate-rise">
+          <Empty className="min-h-72 bg-transparent">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <FileTextIcon className="size-5" />
@@ -215,7 +224,9 @@ export function ArticlesPage() {
             </EmptyHeader>
             <EmptyContent>
               <Button
+                className="[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']"
                 disabled={createMutation.isPending}
+                loading={createMutation.isPending}
                 size="sm"
                 variant="outline"
                 onClick={() => createMutation.mutate()}
@@ -234,6 +245,7 @@ export function ArticlesPage() {
               filter !== "trash" ? null : (
                 <FilterPill
                   active={filter === key}
+                  className="relative [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']"
                   count={buckets[key].length}
                   key={key}
                   label={t(FILTER_LABELS[key])}
@@ -244,13 +256,33 @@ export function ArticlesPage() {
           </div>
         )}
         {articles.length > 0 && visible.length === 0 && (
-          <Empty className="min-h-48 border border-tone-border bg-tone-card motion-safe:animate-rise">
+          <Empty className="min-h-48 bg-transparent">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <FileTextIcon />
               </EmptyMedia>
               <EmptyDescription>{t("article.filterEmpty")}</EmptyDescription>
             </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center">
+              <Button
+                className="[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']"
+                size="sm"
+                variant="outline"
+                onClick={() => setFilter("all")}
+              >
+                {t("article.filterAll")}
+              </Button>
+              <Button
+                className="[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']"
+                loading={createMutation.isPending}
+                size="sm"
+                variant="ghost"
+                onClick={() => createMutation.mutate()}
+              >
+                <PlusIcon className="size-4" data-icon="inline-start" />
+                {t("article.newAction")}
+              </Button>
+            </EmptyContent>
           </Empty>
         )}
         {visible.length > 0 && (
@@ -288,11 +320,7 @@ export function ArticlesPage() {
                   <div className="flex shrink-0 items-center gap-2 text-xs text-tone-ink-muted">
                     {!trashed &&
                       (published ? (
-                        <span className="inline-flex items-center gap-1.5 text-[var(--tone-success-ink)]">
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 rounded-full bg-tone-success"
-                          />
+                        <span className="text-[var(--tone-success-ink)]">
                           {t("article.publishedBadge")}
                         </span>
                       ) : (
@@ -311,7 +339,8 @@ export function ArticlesPage() {
                   <div className="relative z-10 -me-2 flex shrink-0 items-center">
                     {trashed ? (
                       <Button
-                        disabled={
+                        className="[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']"
+                        loading={
                           restoreMutation.isPending &&
                           restoreMutation.variables === article.id
                         }
@@ -328,7 +357,7 @@ export function ArticlesPage() {
                           render={
                             <Button
                               aria-label={t("common.more")}
-                              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100 [@media(hover:none)]:opacity-100"
+                              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2 [@media(pointer:coarse)]:after:content-['']"
                               size="icon-sm"
                               type="button"
                               variant="ghost"
@@ -354,10 +383,13 @@ export function ArticlesPage() {
                           )}
                           <DropdownMenuItem
                             variant="destructive"
-                            onClick={() => setConfirmDeleteId(article.id)}
+                            onClick={() => {
+                              if (published) setConfirmDeleteId(article.id);
+                              else deleteMutation.mutate(article.id);
+                            }}
                           >
                             <Trash2Icon data-icon="inline-start" />
-                            {t("common.delete")}
+                            {t("memo.moveToTrash")}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -391,7 +423,7 @@ export function ArticlesPage() {
               }}
               variant="destructive"
             >
-              {t("common.delete")}
+              {t("memo.moveToTrash")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

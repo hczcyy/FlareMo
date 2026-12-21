@@ -1,4 +1,4 @@
-import { LockIcon, UsersIcon } from "lucide-react";
+import { CheckIcon, LockIcon, UsersIcon } from "lucide-react";
 import type { MemoVisibility } from "@/api";
 import { SendButton } from "@/components/composer/send-button";
 import { Button } from "@/components/ui/button";
@@ -51,10 +51,10 @@ export function ComposerVisibilityMenu({
               <Button
                 aria-label={t("composer.visibility.aria")}
                 className={cn(
-                  "h-7 gap-1 rounded-[var(--tone-radius-pill)] border px-2.5 text-xs font-normal transition-colors",
+                  "h-7 gap-1 rounded-[var(--tone-radius-pill)] px-2.5 text-xs font-normal motion-safe:transition-colors",
                   visibility === "protected"
-                    ? "border-tone-accent-border bg-tone-accent-soft text-tone-accent-ink hover:bg-tone-accent-soft hover:text-tone-accent-ink"
-                    : "border-tone-border bg-tone-surface text-tone-ink-muted hover:text-tone-ink",
+                    ? "bg-tone-accent-soft text-tone-accent-ink hover:bg-tone-accent-soft hover:text-tone-accent-ink"
+                    : "bg-tone-subtle text-tone-ink-muted hover:bg-tone-hover hover:text-tone-ink",
                 )}
                 disabled={isPending}
                 size="sm"
@@ -79,21 +79,29 @@ export function ComposerVisibilityMenu({
           <DropdownMenuContent align="end">
             <DropdownMenuItem
               onClick={() => {
-                if (visibility === "protected") return;
+                if (visibility === "private") return;
                 onVisibilityChange("private");
               }}
             >
               <LockIcon />
-              {t("composer.visibility.personal")}
+              <span className="flex-1">
+                {t("composer.visibility.personal")}
+              </span>
+              {visibility === "private" && (
+                <CheckIcon className="ms-2 size-3.5" />
+              )}
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => {
-                if (visibility !== "protected") return;
+                if (visibility === "protected") return;
                 onVisibilityChange("protected");
               }}
             >
               <UsersIcon />
-              {t("composer.visibility.team")}
+              <span className="flex-1">{t("composer.visibility.team")}</span>
+              {visibility === "protected" && (
+                <CheckIcon className="ms-2 size-3.5" />
+              )}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

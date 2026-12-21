@@ -15,7 +15,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
 import { WorkspacePageHeader } from "@/components/workspace/workspace-page-header";
 import { type TranslationKey, type TranslationParams, useI18n } from "@/i18n";
@@ -135,18 +134,11 @@ export function ConnectPage({ initialCode }: { initialCode?: string }) {
                 {error && <Alert variant="destructive">{error}</Alert>}
                 <Button
                   className="mt-1 w-full"
-                  disabled={pending}
+                  loading={pending}
                   type="submit"
                   variant="brand"
                 >
-                  {pending ? (
-                    <>
-                      <Spinner data-icon="inline-start" />
-                      {t("connect.submitting")}
-                    </>
-                  ) : (
-                    t("connect.submit")
-                  )}
+                  {t("connect.submit")}
                 </Button>
               </form>
             </CardContent>
@@ -167,9 +159,10 @@ function ApprovedCard({
     <Card className="motion-safe:animate-rise">
       <CardHeader>
         <div className="flex items-start gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--tone-radius-pill)] bg-tone-success-soft text-[var(--tone-success-ink)]">
-            <CircleCheckIcon className="size-5" />
-          </div>
+          <CircleCheckIcon
+            aria-hidden="true"
+            className="mt-0.5 size-5 shrink-0 text-[var(--tone-success-ink)]"
+          />
           <div className="flex min-w-0 flex-col gap-1">
             <CardTitle className="text-lg">
               {t("connect.approvedTitle")}

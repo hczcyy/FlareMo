@@ -1,5 +1,4 @@
 import type { AdminUser } from "@/api";
-import { InfoTip } from "@/components/info-tip";
 import { SecretRevealDialog } from "@/components/secret-reveal-dialog";
 import { Alert } from "@/components/ui/alert";
 import {
@@ -33,11 +32,13 @@ import { useI18n } from "@/i18n";
 
 function DeleteUserDialog({
   deleteTarget,
+  deleteUserPending,
   handleDeleteUser,
   setDeleteTarget,
 }: {
   deleteTarget: AdminUser | null;
-  handleDeleteUser: (user: AdminUser) => Promise<void>;
+  deleteUserPending: boolean;
+  handleDeleteUser: (user: AdminUser) => Promise<boolean>;
   setDeleteTarget: (user: AdminUser | null) => void;
 }) {
   const { t } = useI18n();
@@ -45,6 +46,7 @@ function DeleteUserDialog({
     <AlertDialog
       open={deleteTarget !== null}
       onOpenChange={(open) => {
+        if (!open && deleteUserPending) return;
         if (!open) setDeleteTarget(null);
       }}
     >
@@ -52,19 +54,31 @@ function DeleteUserDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("admin.deleteUser")}</AlertDialogTitle>
           <AlertDialogDescription>
+            {deleteTarget && (
+              <span className="mb-1.5 block font-medium text-tone-ink">
+                {deleteTarget.name || deleteTarget.username}
+                {deleteTarget.email ? ` · ${deleteTarget.email}` : ""}
+              </span>
+            )}
             {t("admin.deleteConfirm")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel variant="ghost">
+          <AlertDialogCancel disabled={deleteUserPending}>
             {t("common.cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
+            disabled={deleteUserPending}
             variant="destructive"
-            onClick={() => {
-              if (deleteTarget) void handleDeleteUser(deleteTarget);
+            onClick={(event) => {
+              event.preventDefault();
+              if (!deleteTarget) return;
+              void handleDeleteUser(deleteTarget).then((deleted) => {
+                if (deleted) setDeleteTarget(null);
+              });
             }}
           >
+            {deleteUserPending && <Spinner data-icon="inline-start" />}
             {t("admin.deleteUser")}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -140,10 +154,9 @@ function CreateUserDialog({
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
-          <div className="flex items-center gap-1 text-[13px] leading-5 text-tone-ink-muted">
-            <InfoTip text={t("admin.activationDescription")} />
-            <span className="sr-only">{t("admin.activationDescription")}</span>
-          </div>
+          <p className="text-[13px] leading-5 text-tone-ink-muted">
+            {t("admin.activationDescription")}
+          </p>
           {createError && <Alert variant="destructive">{createError}</Alert>}
           <DialogFooter>
             <Button
@@ -154,13 +167,8 @@ function CreateUserDialog({
             >
               {t("common.cancel")}
             </Button>
-            <Button disabled={createUserMutation.isPending} type="submit">
-              {createUserMutation.isPending && (
-                <Spinner data-icon="inline-start" />
-              )}
-              {createUserMutation.isPending
-                ? t("admin.creatingUser")
-                : t("admin.createUser")}
+            <Button loading={createUserMutation.isPending} type="submit">
+              {t("admin.createUser")}
             </Button>
           </DialogFooter>
         </form>
@@ -240,9 +248,10 @@ export function UsersDialogs(props: {
   createdLink: string | null;
   resetLink: string | null;
   deleteTarget: AdminUser | null;
+  deleteUserPending: boolean;
   handleCopyResetLink: (link: string) => void;
   handleCreateUser: () => Promise<void>;
-  handleDeleteUser: (user: AdminUser) => Promise<void>;
+  handleDeleteUser: (user: AdminUser) => Promise<boolean>;
   setCreateError: (error: string | null) => void;
   setCreateOpen: (open: boolean) => void;
   setCreatedLink: (link: string | null) => void;
@@ -258,6 +267,7 @@ export function UsersDialogs(props: {
     <>
       <DeleteUserDialog
         deleteTarget={props.deleteTarget}
+        deleteUserPending={props.deleteUserPending}
         handleDeleteUser={props.handleDeleteUser}
         setDeleteTarget={props.setDeleteTarget}
       />

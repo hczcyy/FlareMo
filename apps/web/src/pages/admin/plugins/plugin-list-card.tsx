@@ -76,8 +76,8 @@ export function PluginListCard({
             <div className="flex shrink-0 items-center gap-2">
               {row.source === "installed" && (
                 <Button
-                  aria-label={t("admin.plugins.uninstall")}
-                  className="text-tone-ink-muted hover:text-[var(--tone-danger-ink)]"
+                  aria-label={`${t("admin.plugins.uninstall")} ${row.name}`}
+                  className="text-tone-ink-muted hover:text-[var(--tone-danger-ink)] [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2 [@media(pointer:coarse)]:after:content-['']"
                   disabled={busy}
                   size="icon-sm"
                   type="button"
@@ -101,6 +101,7 @@ export function PluginListCard({
       <AlertDialog
         open={confirmingUninstall !== null}
         onOpenChange={(open) => {
+          if (!open && uninstallMutation.isPending) return;
           if (!open) setConfirmingUninstall(null);
         }}
       >
@@ -114,16 +115,19 @@ export function PluginListCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel variant="ghost">
+            <AlertDialogCancel disabled={uninstallMutation.isPending}>
               {t("common.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
+              disabled={uninstallMutation.isPending}
               variant="destructive"
               onClick={(event) => {
                 event.preventDefault();
                 const target = confirmingUninstall;
-                setConfirmingUninstall(null);
-                if (target) uninstallMutation.mutate(target.id);
+                if (!target) return;
+                uninstallMutation.mutate(target.id, {
+                  onSuccess: () => setConfirmingUninstall(null),
+                });
               }}
             >
               {t("admin.plugins.uninstall")}

@@ -23,6 +23,10 @@ export function RecoverPage() {
   const [done, setDone] = useState(false);
 
   const handleSubmit = async () => {
+    if (!recoverySecret.trim()) {
+      setFormError(t("recover.failed"));
+      return;
+    }
     if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setFormError(t("auth.passwordLength"));
       return;
@@ -71,6 +75,7 @@ export function RecoverPage() {
     >
       <form
         className="flex flex-col gap-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -99,8 +104,8 @@ export function RecoverPage() {
           onNewPasswordChange={setNewPassword}
         />
         {formError && <Alert variant="destructive">{formError}</Alert>}
-        <Button disabled={isSubmitting} type="submit" variant="brand">
-          {isSubmitting ? t("recover.submitting") : t("recover.submit")}
+        <Button loading={isSubmitting} type="submit" variant="brand">
+          {t("recover.submit")}
         </Button>
         <p className="text-center text-sm">
           <Link

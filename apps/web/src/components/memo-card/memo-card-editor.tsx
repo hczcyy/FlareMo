@@ -80,7 +80,7 @@ function AttachmentChipThumbnail({ attachment }: { attachment: Attachment }) {
     <img
       alt=""
       aria-hidden="true"
-      className="size-5 shrink-0 rounded-[var(--tone-radius-sm)] border border-tone-border bg-tone-subtle object-cover"
+      className="size-5 shrink-0 rounded-[var(--tone-radius-sm)] bg-tone-muted object-cover"
       onError={() => setFailed(true)}
       src={src}
     />
@@ -120,7 +120,7 @@ function CardEditorAttachmentTray({
     >
       {existingAttachments.map((attachment) => (
         <div
-          className="flex max-w-full items-center gap-1.5 rounded-[var(--tone-radius-md)] border border-tone-border bg-tone-subtle py-1 ps-2 pe-1 text-xs text-tone-ink-muted"
+          className="flex max-w-full items-center gap-1.5 rounded-[var(--tone-radius-md)] bg-tone-subtle py-1 ps-2 pe-1 text-xs text-tone-ink-muted"
           key={attachment.name}
         >
           <AttachmentChipThumbnail attachment={attachment} />
@@ -148,7 +148,7 @@ function CardEditorAttachmentTray({
       ))}
       {uploadedAttachments.map((attachment) => (
         <div
-          className="flex max-w-full items-center gap-1.5 rounded-[var(--tone-radius-md)] border border-tone-border-strong bg-tone-subtle py-1 ps-2 pe-1 text-xs text-tone-ink-muted motion-safe:animate-scale-in"
+          className="flex max-w-full items-center gap-1.5 rounded-[var(--tone-radius-md)] bg-tone-muted py-1 ps-2 pe-1 text-xs text-tone-ink-muted motion-safe:animate-scale-in"
           key={attachment.name}
         >
           <AttachmentChipThumbnail attachment={attachment} />
@@ -321,7 +321,13 @@ export function MemoCardEditor({
       className="flex flex-col gap-2.5 rounded-[var(--tone-radius-md)] motion-safe:animate-fade data-[dragging=true]:bg-tone-accent-soft data-[dragging=true]:ring-2 data-[dragging=true]:ring-tone-accent-border"
       data-dragging={isDraggingFiles ? "true" : undefined}
       onKeyDown={(event) => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.keyCode === 229
+        ) {
+          return;
+        }
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -501,7 +507,7 @@ export function MemoCardEditor({
               data-testid="card-editor-unsaved-guard"
               role="status"
             >
-              <span>{t("article.unsaved")}</span>
+              <span>{t("editor.unsavedEscHint")}</span>
               <Kbd aria-hidden="true">Esc</Kbd>
             </span>
           ) : (
@@ -517,18 +523,18 @@ export function MemoCardEditor({
             disabled={isSaving}
             size="sm"
             type="button"
-            variant={confirmDiscard ? "destructive" : "ghost"}
-            onClick={onCancel}
+            variant={confirmDiscard ? "destructive" : "outline"}
+            onClick={requestEscapeCancel}
           >
-            {t("common.cancel")}
+            {confirmDiscard ? t("editor.discardChanges") : t("common.cancel")}
           </Button>
           <Button
-            disabled={isSaving || isUploading || !canSave}
+            disabled={isUploading || !canSave}
+            loading={isSaving}
             size="sm"
             type="button"
             onClick={submitSave}
           >
-            {isSaving && <Spinner data-icon="inline-start" />}
             {t("common.save")}
           </Button>
         </div>

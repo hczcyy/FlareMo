@@ -1,5 +1,6 @@
-import { KeyRoundIcon, MailIcon, RefreshCcwIcon } from "lucide-react";
+import { KeyRoundIcon, MailIcon } from "lucide-react";
 import { useState } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { InfoTip } from "@/components/info-tip";
 import {
   SettingsRow,
@@ -102,13 +103,11 @@ export function AccountCredentialsSection({
     <>
       <SettingsRow
         icon={MailIcon}
-        label={
-          <div className="flex items-center gap-1.5">
-            <span>{t("auth.emailTitle")}</span>
-            {emailProviderDisabled && (
-              <InfoTip text={t("auth.noEmailProviderNote")} />
-            )}
-          </div>
+        label={t("auth.emailTitle")}
+        labelSuffix={
+          emailProviderDisabled ? (
+            <InfoTip text={t("auth.noEmailProviderNote")} />
+          ) : undefined
         }
         description={
           emailVerificationPending
@@ -182,13 +181,7 @@ export function AccountCredentialsSection({
               >
                 {t("common.cancel")}
               </Button>
-              <Button disabled={changeEmailIsPending} type="submit">
-                {changeEmailIsPending && (
-                  <RefreshCcwIcon
-                    className="animate-spin"
-                    data-icon="inline-start"
-                  />
-                )}
+              <Button loading={changeEmailIsPending} type="submit">
                 {t("auth.changeEmail")}
               </Button>
             </DialogFooter>
@@ -267,13 +260,7 @@ export function AccountCredentialsSection({
               >
                 {t("common.cancel")}
               </Button>
-              <Button disabled={changePasswordIsPending} type="submit">
-                {changePasswordIsPending && (
-                  <RefreshCcwIcon
-                    className="animate-spin"
-                    data-icon="inline-start"
-                  />
-                )}
+              <Button loading={changePasswordIsPending} type="submit">
                 {t("auth.changePassword")}
               </Button>
             </DialogFooter>
@@ -292,6 +279,7 @@ type DeleteAccountSectionProps = {
   deleteAccountIsPending: boolean;
   deleteError: string | null;
   deletePassword: string;
+  setDeleteError: (value: string | null) => void;
   setDeletePassword: (value: string) => void;
   onDeleteAccount: () => Promise<boolean>;
 
@@ -302,6 +290,7 @@ export function DeleteAccountSection({
   deleteAccountIsPending,
   deleteError,
   deletePassword,
+  setDeleteError,
   setDeletePassword,
   onDeleteAccount,
 
@@ -309,9 +298,15 @@ export function DeleteAccountSection({
 }: DeleteAccountSectionProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const handleClose = () => {
+    setDeleteOpen(false);
+    setDeletePassword("");
+    setDeleteError(null);
+  };
+
   return (
     <>
-      <SettingsSectionGroup title={t("common.actions")}>
+      <SettingsSectionGroup title={t("account.dangerZone")}>
         <SettingsRow
           destructive
           label={t("auth.deleteAccountTitle")}
@@ -320,7 +315,17 @@ export function DeleteAccountSection({
       </SettingsSectionGroup>
 
       {/* Delete Account Alert Dialog */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <AlertDialog
+        open={deleteOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && deleteAccountIsPending) return;
+          if (!nextOpen) {
+            handleClose();
+          } else {
+            setDeleteOpen(true);
+          }
+        }}
+      >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
             <AlertDialogTitle>{t("auth.deleteAccountTitle")}</AlertDialogTitle>
@@ -328,52 +333,52 @@ export function DeleteAccountSection({
               {t("auth.deleteAccountDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="tone-stack flex flex-col gap-3 py-2">
-            <label
-              className="tone-field flex flex-col gap-1.5 text-sm font-medium text-tone-ink-secondary"
-              htmlFor="delete-account-password"
-            >
-              {t("auth.deleteAccountPassword")}
-              <PasswordInput
-                autoComplete="current-password"
-                disabled={deleteAccountIsPending}
-                id="delete-account-password"
-                required
-                value={deletePassword}
-                onChange={(event) => setDeletePassword(event.target.value)}
-              />
-            </label>
-            {deleteError && <Alert variant="destructive">{deleteError}</Alert>}
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              disabled={deleteAccountIsPending}
-              variant="ghost"
-              onClick={() => {
-                setDeletePassword("");
-              }}
-            >
-              {t("common.cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleteAccountIsPending || !deletePassword}
-              variant="destructive"
-              onClick={(e) => {
-                e.preventDefault();
-                void onDeleteAccount().then((deleted) => {
-                  if (deleted) setDeleteOpen(false);
-                });
-              }}
-            >
-              {deleteAccountIsPending && (
-                <RefreshCcwIcon
-                  className="animate-spin"
-                  data-icon="inline-start"
+          <form
+            className="tone-stack flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (deleteAccountIsPending || !deletePassword) return;
+              void onDeleteAccount().then((deleted) => {
+                if (deleted) handleClose();
+              });
+            }}
+          >
+            <div className="flex flex-col gap-3 py-2">
+              <label
+                className="tone-field flex flex-col gap-1.5 text-sm font-medium text-tone-ink-secondary"
+                htmlFor="delete-account-password"
+              >
+                {t("auth.deleteAccountPassword")}
+                <PasswordInput
+                  autoComplete="current-password"
+                  disabled={deleteAccountIsPending}
+                  id="delete-account-password"
+                  required
+                  value={deletePassword}
+                  onChange={(event) => setDeletePassword(event.target.value)}
                 />
+              </label>
+              {deleteError && (
+                <Alert variant="destructive">{deleteError}</Alert>
               )}
-              {t("auth.deleteAccountSubmit")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel
+                disabled={deleteAccountIsPending}
+                onClick={handleClose}
+              >
+                {t("common.cancel")}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={deleteAccountIsPending || !deletePassword}
+                type="submit"
+                variant="destructive"
+              >
+                {deleteAccountIsPending && <Spinner data-icon="inline-start" />}
+                {t("auth.deleteAccountSubmit")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </form>
         </AlertDialogContent>
       </AlertDialog>
     </>
