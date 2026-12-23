@@ -120,10 +120,11 @@ export function FlareMoApp() {
   const { mutate: trashMemo } = trashMutation;
   const { mutate: restoreMemo } = restoreMutation;
   const { mutateAsync: shareMemo } = shareMutation;
+  const { mutate: revokeShare } = revokeShareMutation;
   const { mutateAsync: hardDeleteMemo } = hardDeleteMutation;
   const handleArchive = useCallback(
     (id: string) => {
-      const source = displayedMemos.find(
+      const source = displayedMemosRef.current.find(
         (item) => item.name === id || item.id === id,
       );
       updateMemo({
@@ -131,7 +132,7 @@ export function FlareMoApp() {
         input: { status: source?.state === "archived" ? "normal" : "archived" },
       });
     },
-    [displayedMemos, updateMemo],
+    [displayedMemosRef, updateMemo],
   );
   const handlePin = useCallback(
     (id: string, pinned: boolean) => updateMemo({ id, input: { pinned } }),
@@ -177,17 +178,18 @@ export function FlareMoApp() {
   const hasFilters = Boolean(query.trim() || activeTag || untagged);
 
   // Stable identity: MemoList is memoized, and this callback sits on every
-  // card, so an inline arrow here invalidated every card on each re-render.
+  // card, so closing over the destructured `mutate` function (rather than the
+  // mutation result object, which is fresh each render) preserves React.memo.
   const handleRevokeShare = useCallback(
-    (share: Share) => revokeShareMutation.mutate(share.id),
-    [revokeShareMutation],
+    (share: Share) => revokeShare(share.id),
+    [revokeShare],
   );
 
   return (
     <>
       <WorkspaceLayout
         contentMaxWidth={640}
-        header={(shell) => (
+        renderHeader={(shell) => (
           <WorkspaceHeader
             activeQuery={dayFilter ? "" : query}
             explorer={shell.explorer}
@@ -323,9 +325,7 @@ export function FlareMoApp() {
                 ? semanticResultsQuery.isError
                 : memosQuery.isError
             }
-            hasNextPage={
-              isSemanticSearch ? false : Boolean(memosQuery.hasNextPage)
-            }
+            hasNextPage={!isSemanticSearch && memosQuery.hasNextPage}
             isFetchingNextPage={
               isSemanticSearch ? false : memosQuery.isFetchingNextPage
             }

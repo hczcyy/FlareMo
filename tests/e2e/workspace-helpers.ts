@@ -115,9 +115,9 @@ export async function startWithCleanClientState(page: Page) {
     const request = indexedDB.open(dbName);
     await new Promise<void>((resolve) => {
       const done = () => resolve();
-      request.onerror = done;
-      request.onblocked = done;
-      request.onsuccess = () => {
+      request.addEventListener("error", done);
+      request.addEventListener("blocked", done);
+      request.addEventListener("success", () => {
         const db = request.result;
         const stores = ["drafts", "submission-queue"].filter((name) =>
           db.objectStoreNames.contains(name),
@@ -129,15 +129,14 @@ export async function startWithCleanClientState(page: Page) {
         }
         const tx = db.transaction(stores, "readwrite");
         for (const name of stores) tx.objectStore(name).clear();
-        tx.oncomplete = () => {
+        const closeAndDone = () => {
           db.close();
           done();
         };
-        tx.onerror = tx.onabort = () => {
-          db.close();
-          done();
-        };
-      };
+        tx.addEventListener("complete", closeAndDone);
+        tx.addEventListener("error", closeAndDone);
+        tx.addEventListener("abort", closeAndDone);
+      });
     });
   });
 }
@@ -166,7 +165,9 @@ export function mobileSearchInput(page: Page) {
 export async function openSemanticSearch(page: Page) {
   await searchTrigger(page).click();
   const dialog = page.locator('[role="dialog"]:visible').last();
-  const toggle = dialog.getByRole("button", { name: /^语义$|^Semantic$/i });
+  const toggle = dialog.getByRole("button", {
+    name: /^语义(搜索)?$|^Semantic(\s+search)?$/i,
+  });
   await expect(toggle).toBeEnabled();
   await toggle.click();
   // Selected styling proves semantic mode is on, not merely toggled.

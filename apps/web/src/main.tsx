@@ -1,7 +1,7 @@
-import "@fontsource-variable/noto-sans-arabic";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { authClient } from "@/auth-client";
 import { BrandingProvider } from "@/branding";
 import { ThemeProvider } from "@/components/theme-provider.tsx";
 import { getInitialLocale, I18nProvider, loadLocaleMessages } from "@/i18n.tsx";
@@ -28,6 +28,7 @@ const queryClient = new QueryClient({
       // flashing skeletons and replaying entrance animations (the reported
       // "卡顿"). Data goes stale after 30s instead of immediately.
       staleTime: 30_000,
+      gcTime: 10 * 60_000,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -41,13 +42,19 @@ if (!root) {
 
 void ensurePwaServiceWorkerRegistration();
 
-// Fetch the initial locale's catalog before first paint: en-US resolves
-// synchronously, and for the other seven this one chunk is the difference
-// between a correct first frame and an English flash. `loadLocaleMessages`
-// never rejects — a failed pack still renders, with per-key English fallback.
-// A cap keeps a stalled catalog request from becoming a permanent blank page:
-// the English fallback is always better than no frame at all.
+// Fetch the initial locale's catalog before first paint so the first frame
+// renders in the right language without an English flash; all eight packs load
+// dynamically in parallel with Better Auth's session warmup below.
+// `loadLocaleMessages` never rejects — a failed pack falls back to en-US, and
+// a cap keeps a stalled catalog request from becoming a permanent blank page.
 const LOCALE_GATE_TIMEOUT_MS = 1_500;
+
+// Overlap Better Auth's session fetch with the locale catalog download so
+// non-English cold boots do not pay two sequential network round-trips before
+// rendering the workspace. Public share pages stay anonymous.
+const stopSessionWarmup = !window.location.pathname.startsWith("/share/")
+  ? authClient.$store.atoms.session.listen(() => {})
+  : undefined;
 
 void Promise.race([
   loadLocaleMessages(getInitialLocale()),
@@ -68,4 +75,8 @@ void Promise.race([
       </QueryClientProvider>
     </StrictMode>,
   );
+  if (stopSessionWarmup) {
+    // Keep the warmup subscription until React's useSession() attaches.
+    window.setTimeout(stopSessionWarmup, 5_000);
+  }
 });

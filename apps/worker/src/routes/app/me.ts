@@ -2,7 +2,6 @@ import { FLAREMO_API_VERSION } from "@flaremo/contracts/constants";
 import {
   canManageVoiceService,
   countOrganizationMembers,
-  getBranding,
   getMembershipState,
   getSchedulerHeartbeat,
   isInstanceOwner,
@@ -12,8 +11,13 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import { getRequestContext, type HonoBindings } from "../../context";
-import { jsonError } from "../../http";
-import { getAuthUserCached } from "../../identity-cache";
+import { etagMatches, jsonError } from "../../http";
+import {
+  getAuthUserCached,
+  invalidateAuthUserCache,
+  invalidateFlaremoUserCache,
+} from "../../identity-cache";
+import { getBrandingCached } from "../../settings-cache";
 import { zValidator } from "../../validated";
 import { normalizeGitHubRepository } from "./helpers";
 
@@ -42,25 +46,39 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
   app.get("/me", async (c) => {
     try {
       const { db, user, authUserId, authUser } = await getRequestContext(c);
-      // Browser sessions carry the auth identity inside the (session-cached)
-      // Better Auth session, so no extra D1 lookup is needed; non-browser
-      // credentials fall back to the TTL-cached row read.
-      const resolvedAuthUser =
-        authUser ?? (await getAuthUserCached(db, authUserId));
-      // Drives the workspace sidebar: the team space entry renders only when
-      // the viewer holds an unexpired membership, labelled with the
-      // organization name. team_expired distinguishes "membership lapsed"
-      // (reader seat past its expiry) from "never joined" so the UI can show
-      // a renewal notice instead of silently hiding the space, and
-      // reader_expires_at lets the reader see their own seat's validity.
-      const state = await getMembershipState(db, authUserId);
+      // Auth resolution (`getFlaremoUserByAuthUserId`) already joined the
+      // default organization, membership row, and member count; only fall back
+      // to live queries if a synthetic caller didn't populate them.
+      const hasResolvedMembership = user.teamMembershipRole !== undefined;
+      const [resolvedAuthUser, fallbackState] = await Promise.all([
+        authUser
+          ? Promise.resolve(authUser)
+          : getAuthUserCached(db, authUserId),
+        hasResolvedMembership
+          ? Promise.resolve(null)
+          : getMembershipState(db, authUserId),
+      ]);
+      const rawRole = hasResolvedMembership
+        ? user.teamMembershipRole
+        : (fallbackState?.role ?? null);
+      const rawExpiresAt = hasResolvedMembership
+        ? (user.teamMembershipExpiresAt ?? null)
+        : (fallbackState?.expiresAt ?? null);
       const teamExpired =
-        state?.role === "reader" &&
-        state.expiresAt !== null &&
-        state.expiresAt.getTime() <= Date.now();
+        rawRole === "reader" &&
+        rawExpiresAt !== null &&
+        rawExpiresAt.getTime() <= Date.now();
+      const orgId = hasResolvedMembership
+        ? (user.teamOrganizationId ?? null)
+        : (fallbackState?.organizationId ?? null);
+      const orgName = hasResolvedMembership
+        ? (user.teamOrganizationName ?? null)
+        : (fallbackState?.organizationName ?? null);
       const memberCount =
-        state && !teamExpired
-          ? await countOrganizationMembers(db, state.organizationId)
+        orgId && !teamExpired
+          ? hasResolvedMembership
+            ? (user.teamMemberCount ?? 0)
+            : await countOrganizationMembers(db, orgId)
           : 0;
       const avatarUrl = user.avatarUrl ?? resolvedAuthUser?.image ?? null;
       return c.json({
@@ -74,18 +92,18 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
         username: resolvedAuthUser?.username ?? user.id.replace(/^users\//, ""),
         avatar_url: avatarUrl,
         team:
-          state && !teamExpired
+          orgId && orgName && !teamExpired
             ? {
-                id: state.organizationId,
-                name: state.organizationName,
+                id: orgId,
+                name: orgName,
                 member_count: memberCount,
               }
             : null,
         team_expired: teamExpired,
-        ...(state?.role === "reader"
+        ...(rawRole === "reader"
           ? {
-              reader_expires_at: state.expiresAt
-                ? state.expiresAt.toISOString()
+              reader_expires_at: rawExpiresAt
+                ? rawExpiresAt.toISOString()
                 : null,
             }
           : {}),
@@ -104,6 +122,8 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
         avatarUrl: input.avatar_url,
         authUserId,
       });
+      invalidateFlaremoUserCache(db, user.id);
+      invalidateAuthUserCache(db, authUserId);
       return c.json({
         ok: true,
         user: {
@@ -162,6 +182,8 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
         avatarUrl,
         authUserId,
       });
+      invalidateFlaremoUserCache(db, user.id);
+      invalidateAuthUserCache(db, authUserId);
       return c.json({ ok: true, avatar_url: avatarUrl });
     } catch (error) {
       return jsonError(c, error);
@@ -181,6 +203,8 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
         avatarUrl: null,
         authUserId,
       });
+      invalidateFlaremoUserCache(db, user.id);
+      invalidateAuthUserCache(db, authUserId);
       return c.json({ ok: true, avatar_url: null });
     } catch (error) {
       return jsonError(c, error);
@@ -189,6 +213,11 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
 
   app.get("/avatar/:userId", async (c) => {
     const userId = c.req.param("userId");
+    if (!/^[A-Za-z0-9._-]+$/.test(userId)) {
+      return c.json({ error: { message: "Avatar not found" } }, 404);
+    }
+    const ifNoneMatch = c.req.header("if-none-match");
+    const versioned = Boolean(c.req.query("v"));
     for (const ext of ["webp", "png", "jpg", "gif"]) {
       const object = await c.env.ATTACHMENTS.get(
         `avatars/users/${userId}.${ext}`,
@@ -201,7 +230,16 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
         const contentType = object.httpMetadata?.contentType;
         if (contentType) headers.set("content-type", contentType);
         headers.set("etag", object.httpEtag);
-        headers.set("Cache-Control", "public, max-age=3600");
+        headers.set(
+          "Cache-Control",
+          versioned
+            ? "public, max-age=86400, stale-while-revalidate=604800"
+            : "public, max-age=3600",
+        );
+        if (etagMatches(ifNoneMatch, object.httpEtag)) {
+          void object.body?.cancel().catch(() => undefined);
+          return new Response(null, { status: 304, headers });
+        }
         return new Response(object.body, { headers });
       }
     }
@@ -215,7 +253,7 @@ export function registerMeRoutes(app: Hono<HonoBindings>) {
         c.env.FLAREMO_DEPLOY_REPOSITORY ?? "",
       );
       const [branding, scheduler] = await Promise.all([
-        getBranding(db),
+        getBrandingCached(db),
         getSchedulerHeartbeat(db),
       ]);
       return c.json({

@@ -205,7 +205,7 @@ export async function safeOutboundFetch(
     0,
     Math.floor(options.maxRedirects ?? OUTBOUND_DEFAULT_MAX_REDIRECTS),
   );
-  const fetcher = options.fetcher ?? (globalThis.fetch as OutboundFetcher);
+  const fetcher = options.fetcher ?? globalThis.fetch;
   if (typeof fetcher !== "function") {
     throw new OutboundFetchError("network_error", "fetch is not available");
   }
@@ -446,6 +446,7 @@ export function insertMemosWebhookEvent(
 export async function dispatchMemosWebhookOutbox(
   db: FlareMoDb,
   now = new Date(),
+  options: { prune?: boolean } = {},
 ) {
   const nowIso = now.toISOString();
   await recoverExpiredDeliveryLeases(db, nowIso);
@@ -480,7 +481,9 @@ export async function dispatchMemosWebhookOutbox(
     }),
   );
 
-  await pruneMemosWebhookOutbox(db, new Date(now.getTime() - RETENTION_MS));
+  if (options.prune !== false) {
+    await pruneMemosWebhookOutbox(db, new Date(now.getTime() - RETENTION_MS));
+  }
 }
 
 export async function pruneMemosWebhookOutbox(db: FlareMoDb, before: Date) {
@@ -876,5 +879,5 @@ function memoToWebhookDto(memo: WebhookMemoSnapshot, creator: UserRow) {
 }
 
 function isMemoPayload(value: MemoPayload): value is MemoPayload {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

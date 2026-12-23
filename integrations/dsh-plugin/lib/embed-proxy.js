@@ -27,6 +27,10 @@ import { asText } from './util.js'
 export const DEFAULT_PORT = 8788
 /** 端口探测上限：够避开常见的本地服务。 */
 const PORT_ATTEMPTS = 24
+/** 上游请求默认超时（毫秒），避免网络卡死导致本地 socket 永久挂起。 */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
+/** 代理缓冲请求体硬上限（默认 100 MiB），防止误传超大文件触发 host OOM。 */
+export const DEFAULT_MAX_BODY_BYTES = 100 * 1024 * 1024
 
 /** 这些请求头属于逐跳（hop-by-hop），不能透传。 */
 const DROP_REQUEST_HEADERS = new Set([
@@ -94,15 +98,29 @@ export class EmbedProxy {
   /**
    * @param {{ connection: import('./connection.js').FlareMoConnection,
    *   logger?: { warn?: (message: string) => void },
-   *   port?: number }} options
+   *   port?: number,
+   *   requestTimeoutMs?: number,
+   *   maxBodyBytes?: number,
+   *   fetchImpl?: typeof fetch }} options
    */
   constructor(options) {
     this.connection = options.connection
     this.logger = options.logger
     this.preferredPort = Number.isFinite(options.port) ? options.port : DEFAULT_PORT
+    this.requestTimeoutMs =
+      Number.isFinite(options.requestTimeoutMs) && options.requestTimeoutMs > 0
+        ? options.requestTimeoutMs
+        : DEFAULT_REQUEST_TIMEOUT_MS
+    this.maxBodyBytes =
+      Number.isFinite(options.maxBodyBytes) && options.maxBodyBytes > 0
+        ? options.maxBodyBytes
+        : DEFAULT_MAX_BODY_BYTES
+    this.fetchImpl = options.fetchImpl ?? fetch
     /** @type {import('node:http').Server | null} */
     this.server = null
     this.port = null
+    /** @type {Promise<string> | null} */
+    this.startPromise = null
     /** 目标实例（由 rebind 维护；null 表示还没连接）。 */
     this.instanceId = null
     /** `/api/app/me` 的缓存，避免每帧都打一次。 */
@@ -130,39 +148,52 @@ export class EmbedProxy {
 
   /**
    * 启动监听。端口被占用时往后顺延，全部失败则抛出（调用方降级成提示）。
+   * 并发调用共享同一个启动 promise，避免重复绑定多个本地端口。
    * @returns {Promise<string>} the base URL.
    */
   async start() {
     if (this.server !== null) return this.url
-    const server = createServer((req, res) => {
-      void this.#handle(req, res).catch((error) => {
-        this.logger?.warn?.(`[dsh-flaremo] embed proxy error: ${error?.message ?? error}`)
-        if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
-        res.end('embed proxy error')
-      })
-    })
+    if (this.startPromise !== null) return this.startPromise
 
-    for (let offset = 0; offset < PORT_ATTEMPTS; offset += 1) {
-      const port = this.preferredPort + offset
-      const bound = await new Promise((resolve) => {
-        const onError = () => resolve(false)
-        server.once('error', onError)
-        server.listen(port, '127.0.0.1', () => {
-          server.off('error', onError)
-          resolve(true)
+    this.startPromise = (async () => {
+      const server = createServer((req, res) => {
+        void this.#handle(req, res).catch((error) => {
+          this.logger?.warn?.(`[dsh-flaremo] embed proxy error: ${error?.message ?? error}`)
+          if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+          if (!res.writableEnded) res.end('embed proxy error')
         })
       })
-      if (bound) {
-        this.server = server
-        this.port = port
-        return this.url
+
+      for (let offset = 0; offset < PORT_ATTEMPTS; offset += 1) {
+        const port = this.preferredPort + offset
+        const bound = await new Promise((resolve) => {
+          const onError = () => resolve(false)
+          server.once('error', onError)
+          server.listen(port, '127.0.0.1', () => {
+            server.off('error', onError)
+            resolve(true)
+          })
+        })
+        if (bound) {
+          this.server = server
+          this.port = port
+          return this.url
+        }
       }
-    }
-    throw new Error(`no free port in ${this.preferredPort}–${this.preferredPort + PORT_ATTEMPTS - 1}`)
+      throw new Error(`no free port in ${this.preferredPort}–${this.preferredPort + PORT_ATTEMPTS - 1}`)
+    })().finally(() => {
+      this.startPromise = null
+    })
+
+    return this.startPromise
   }
 
   /** 停止监听（幂等）。 */
   async stop() {
+    const pending = this.startPromise
+    if (pending !== null) {
+      await pending.catch(() => {})
+    }
     const server = this.server
     this.server = null
     this.port = null
@@ -180,8 +211,9 @@ export class EmbedProxy {
     if (this.account !== null && now - this.accountAt < 60_000) return this.account
     try {
       const me = await this.connection.withAuth({ id: this.instanceId }, async (instanceUrl, accessToken) => {
-        const response = await fetch(`${instanceUrl}/api/app/me`, {
+        const response = await this.fetchImpl(`${instanceUrl}/api/app/me`, {
           headers: { authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(this.requestTimeoutMs),
         })
         return response.ok ? await response.json() : null
       })
@@ -224,8 +256,40 @@ export class EmbedProxy {
 
     let body
     if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const declaredLength = Number(req.headers['content-length'])
+      if (Number.isFinite(declaredLength) && declaredLength > this.maxBodyBytes) {
+        req.resume()
+        res.writeHead(413, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        })
+        res.end(
+          JSON.stringify({
+            error: { message: `request body exceeds ${this.maxBodyBytes} bytes limit` },
+          }),
+        )
+        return
+      }
       const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
+      let totalBytes = 0
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        totalBytes += buf.length
+        if (totalBytes > this.maxBodyBytes) {
+          req.resume()
+          res.writeHead(413, {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+          })
+          res.end(
+            JSON.stringify({
+              error: { message: `request body exceeds ${this.maxBodyBytes} bytes limit` },
+            }),
+          )
+          return
+        }
+        chunks.push(buf)
+      }
       body = Buffer.concat(chunks)
     }
 
@@ -245,23 +309,35 @@ export class EmbedProxy {
     let upstream
     try {
       upstream = await this.connection.withAuth({ id: this.instanceId }, (instanceUrl, accessToken) =>
-        fetch(`${instanceUrl}${incoming.pathname}${incoming.search}`, {
+        this.fetchImpl(`${instanceUrl}${incoming.pathname}${incoming.search}`, {
           method: req.method,
           headers: { ...headers, authorization: `Bearer ${accessToken}` },
           body,
           redirect: 'manual',
+          signal: AbortSignal.timeout(this.requestTimeoutMs),
         }),
       )
     } catch (error) {
-      // 刷新/重试都失败：把「这条数据面不可用」如实告诉页面，而不是让整个
+      // 刷新/重试/超时失败：把「这条数据面不可用」如实告诉页面，而不是让整个
       // iframe 崩成 502——网页版对单个端点失败会自己降级（例如语音按钮不显示）。
-      const status =
-        error instanceof FlareMoError && Number.isFinite(error.status) ? Number(error.status) : 502
+      const isTimeout =
+        error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      const status = isTimeout
+        ? 504
+        : error instanceof FlareMoError && Number.isFinite(error.status)
+          ? Number(error.status)
+          : 502
       res.writeHead(status >= 400 ? status : 502, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
       })
-      res.end(JSON.stringify({ error: { message: error?.message ?? 'upstream failed' } }))
+      res.end(
+        JSON.stringify({
+          error: {
+            message: isTimeout ? 'upstream request timed out' : (error?.message ?? 'upstream failed'),
+          },
+        }),
+      )
       return
     }
 
@@ -276,6 +352,14 @@ export class EmbedProxy {
       res.end()
       return
     }
-    Readable.fromWeb(upstream.body).pipe(res)
+    const upstreamStream = Readable.fromWeb(upstream.body)
+    upstreamStream.on('error', (error) => {
+      this.logger?.warn?.(`[dsh-flaremo] embed proxy stream error: ${error?.message ?? error}`)
+      if (!res.destroyed) res.destroy()
+    })
+    res.once('close', () => {
+      if (!upstreamStream.destroyed) upstreamStream.destroy()
+    })
+    upstreamStream.pipe(res)
   }
 }

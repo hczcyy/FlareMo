@@ -2,12 +2,18 @@ import type { MemoVisibility } from "@flaremo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CloudOffIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo as reactMemo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import type { MemoSpace } from "@/api";
 import { MemoComposer } from "@/components/memo-composer";
 import { Button } from "@/components/ui/button";
-import { useMemoMutations } from "@/hooks/use-memo-mutations";
+import { useCreateMemoMutation } from "@/hooks/use-memo-mutations";
 import { useNewMemoCapture } from "@/hooks/use-new-memo-capture";
 import { useI18n } from "@/i18n";
 import { focusComposerInput } from "@/lib/composer-focus";
@@ -56,7 +62,7 @@ function writeVisibilityPref(pref: VisibilityPref) {
 // Keep draft updates and upload progress inside the capture boundary. This
 // component stays mounted across workspace filters so drafts and offline
 // synchronization survive a visit to the archive or trash.
-export const WorkspaceComposer = memo(function WorkspaceComposer({
+export const WorkspaceComposer = reactMemo(function WorkspaceComposer({
   visible,
   composeRequested,
   space,
@@ -84,7 +90,7 @@ export const WorkspaceComposer = memo(function WorkspaceComposer({
     initialVisibility: preferredVisibility,
   });
   const { createMemoAsync, isCreatingMemo, handleMutationError } =
-    useMemoMutations();
+    useCreateMemoMutation();
   const queryClient = useQueryClient();
   // A scheduled memo files its to-dos as tasks once the memo exists. The
   // memo is the durable part: a task failure is reported, never rolled back
